@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShieldBank</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f3f5f8;color:#17202e}header{background:#14365c;color:#fff;padding:14px 20px;display:flex;justify-content:space-between}
+main{max-width:960px;margin:auto;padding:16px}.card{background:#fff;border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px #0002;overflow-x:auto}
+input,select,button{padding:9px;margin:3px;border:1px solid #bbc5d3;border-radius:6px}button{background:#14365c;color:#fff;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:#eef2f8;border-radius:8px;padding:10px}.stat b{display:block;font-size:22px}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #e2e7ee;padding:6px;text-align:left}pre{white-space:pre-wrap;font-size:12px}.hide{display:none}#msg{font-weight:600}
+</style></head><body><header><b>ShieldBank</b><button id="out" class="hide">Log out</button></header><main><p id="msg"></p>
+<form class="card" id="login"><h3>Log in</h3><input name="username" placeholder="Username" required><input name="password" type="password" placeholder="Password" required><button>Log in</button></form>
+<section id="resident" class="hide"><div class="card"><h3>My account</h3><div id="me"></div></div>
+<form class="card" data-api="/api/pay"><h3>Pay 50 TL and unlock a charger</h3><input name="target" value="CHARGER-1"><button>Pay</button></form>
+<form class="card" data-api="/api/crypto/topup"><h3>Crypto top-up (simulated)</h3><input name="milliCoins" value="100"><button>Top up</button></form></section>
+<section id="operator" class="hide"><div class="card"><h3>Live monitoring (last 10 s)</h3><div class="grid" id="stats"></div><h4>City devices</h4><div id="devices"></div><h4>Intrusion alerts</h4><pre id="alerts"></pre></div>
+<div class="card"><h3>Customers</h3><input id="q" placeholder="Search name"><table id="rows"></table></div>
+<form class="card" data-api="/api/customers/add"><h3>Add customer</h3><input name="name" placeholder="Name"><input name="surname" placeholder="Surname"><input name="balance" placeholder="Balance (kurus)"><input name="bank_code" placeholder="Bank code"><input name="address" placeholder="Address"><button>Add</button></form>
+<form class="card" data-api="/api/customers/edit"><h3>Edit customer</h3><input name="id" placeholder="ID"><input name="name" placeholder="Name"><input name="surname" placeholder="Surname"><input name="bank_code" placeholder="Bank code"><input name="address" placeholder="Address"><button>Save</button></form>
+<form class="card" data-api="/api/customers/delete"><h3>Delete customer</h3><input name="id" placeholder="ID"><button>Delete</button></form>
+<form class="card" data-api="/api/meter"><h3>Smart meter</h3><select name="action"><option>THROTTLE_METER</option><option>RESTORE_METER</option></select><input name="target" value="METER-1"><button>Send</button></form>
+<form class="card" data-api="/api/export"><h3>Export report (.txt)</h3><button>Export</button></form></section></main>
+<script>
+const $=id=>document.getElementById(id);let token=null,role=null,timer=null;
+async function call(url,data){const r=await fetch(url,{method:data?'POST':'GET',body:data?new URLSearchParams(data):undefined,headers:token?{Authorization:'Bearer '+token}:{}});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+function table(el,rows){el.replaceChildren();if(!rows.length){el.textContent='None';return}const t=el.tagName==='TABLE'?el:el.appendChild(document.createElement('table'));[Object.keys(rows[0]),...rows.map(Object.values)].forEach(r=>{const tr=t.insertRow();r.forEach(v=>tr.insertCell().textContent=v??'')})}
+async function refresh(){try{if(role==='resident')table($('me'),await call('/api/customers'));else{const d=await call('/api/dashboard');$('stats').replaceChildren();
+const s=[['Requests/s',d.public.requestsPerSecond],['Avg latency ms',d.public.avgLatencyMs],['p95 latency ms',d.public.p95LatencyMs],['Rejected total',d.public.rejected],['Emergency p95 ms',d.emergency.p95LatencyMs],['Audit log',d.auditIntact?'Intact':'TAMPERED'],['Rate limit',d.defense?'ON':'OFF']];
+s.forEach(([k,v])=>{const e=document.createElement('div');e.className='stat';e.textContent=k;e.appendChild(document.createElement('b')).textContent=v;$('stats').appendChild(e)});
+table($('devices'),Object.entries(d.devices).map(([device,state])=>({device,state})));$('alerts').textContent=d.alerts.join('\n')||'No alerts';table($('rows'),await call('/api/customers?q='+encodeURIComponent($('q').value)))}}catch(e){$('msg').textContent=e.message}}
+$('login').onsubmit=async e=>{e.preventDefault();try{const f=new FormData(e.target);token=(await call('/api/login',f)).token;
+try{await call('/api/dashboard');role='operator'}catch{await call('/api/customers');role='resident'}
+$(role).classList.remove('hide');e.target.classList.add('hide');$('out').classList.remove('hide');$('msg').textContent='';refresh();timer=setInterval(refresh,2000)}catch(x){$('msg').textContent=role?x.message:'Login failed (the emergency account has no web page): '+x.message}};
+document.querySelectorAll('[data-api]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();try{const j=await call(f.dataset.api,new FormData(f));$('msg').textContent=j.result||j.file||'Done';refresh()}catch(x){$('msg').textContent=x.message}});
+$('out').onclick=async()=>{await call('/api/logout',{});location.reload()};
+</script></body></html>
